@@ -29,3 +29,6 @@ backend/cache_consultas/
 
 # Logs y temporales
 *.log
+
+# Ignoramos los png
+*.png
