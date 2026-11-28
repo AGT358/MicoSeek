@@ -211,7 +211,7 @@ button#btn-consultar:not(:disabled):hover {
   background: none;
   border: none;
   color: var(--texto-suave);
-  font-size: 0.85rem;
+  font-size: 1rem;
   cursor: pointer;
   text-decoration: underline;
 }

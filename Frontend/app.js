@@ -91,6 +91,9 @@ function mostrarResultados(datos, punto) {
           'Lluvia 2 meses: ' + (p.lluvia_60d != null ? p.lluvia_60d : "-") + ' mm<br>' +
           'Lluvia 20 días: ' + (p.lluvia_20d != null ? p.lluvia_20d : "-") + ' mm<br>' +
           'Días de lluvia (20d): ' + (p.dias_lluvia_20d != null ? p.dias_lluvia_20d : "-") + '<br>' +
+          'Días desde última lluvia: ' + (p.dias_desde_ultima_lluvia != null ? p.dias_desde_ultima_lluvia + ' días' : "-") + '<br>' +
+          'Días desde inicio de ventana: ' + (p.dias_desde_inicio_ventana != null ? p.dias_desde_inicio_ventana + ' días' : "-") + '<br>' +
+          'Ventana fructificación: ' + (p.ventana != null ? p.ventana : "-") + '<br>' +
           'Tmin 20 días: ' + (p.t_min_media != null ? p.t_min_media : "-") + ' °C<br>' +
           'Heladas: ' + (p.heladas_fuertes ? "Sí" : "No") + '<br>' +
           'Geología: ' + (p.geologia || "-") + '<br>' +
@@ -200,7 +203,7 @@ function inicializarMapaFormulario() {
 
   // 4. Control de capas
   L.control.layers(
-    { "Calles (OSM)": osm, "Tracestrack": tracestrack, "Ortofoto (PNOA)": pnoa },
+    { "Calles (OSM)": osm, "Ortofoto (PNOA)": pnoa },
     null,
     { position: 'topleft', collapsed: true }
   ).addTo(mapaFormulario);

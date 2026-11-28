@@ -7,9 +7,6 @@ __pycache__/
 *.pyc
 *.pyo
 
-# Caché de meteorología (se regenera sola)
-backend/cache_meteo/
-
 # Variables de entorno (API key de OpenAI)
 .env
 .env.local
@@ -24,6 +21,11 @@ Thumbs.db
 # VS Code
 .vscode/
 
-# VS Code
-.vscode/# Created by venv; see https://docs.python.org/3/library/venv.html
-*
+# Cachés de la aplicación
+backend/cache_meteo/
+backend/cache_geologia/
+backend/cache_orientacion/
+backend/cache_consultas/
+
+# Logs y temporales
+*.log
