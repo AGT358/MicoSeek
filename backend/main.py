@@ -39,9 +39,12 @@ UMBRAL_FAVORABLE = 0.40
 RADIO_KM = 15.0
 CONCURRENCIA_METEO = 1
 TRACESTRACK_KEY = os.getenv("TRACESTRACK_KEY", "")
+# ---------- Parámetro de optimización ----------
+TOP_N_GEOLOGIA = 15  # solo los N mejores polígonos consultan APIs externas
 
 # Caché en memoria de respuestas de /api/consulta
-CACHE_CONSULTAS = {}  # clave: (lat_r, lng_r, especie, confirmar), valor: (timestamp, respuesta)
+# clave: (lat_r, lng_r, especie, confirmar), valor: (timestamp, respuesta)
+CACHE_CONSULTAS = {}
 CACHE_TTL_SEGUNDOS = 600  # 10 minutos
 
 # ---------- App ----------
@@ -105,6 +108,7 @@ def _especies_comparten_habitat(especie_principal_id: str, mes_actual: int) -> l
         resultado.append(e["nombre"])
     return resultado
 
+
 def _clave_cache(lat: float, lng: float, especie: str, confirmar: bool) -> tuple:
     """Redondea lat/lng a 0.01° (~1 km) para agrupar consultas cercanas."""
     return (round(lat, 2), round(lng, 2), especie, confirmar)
@@ -127,13 +131,13 @@ def _escribir_cache(clave: tuple, respuesta: dict):
 # ---------- Endpoints ----------
 
 
-
 @app.get("/api/especies")
 def listar_especies():
     return [
         {"id": k, "nombre": v["nombre"], "cientifico": v["cientifico"]}
         for k, v in ESPECIES.items()
     ]
+
 
 @app.get("/api/config/mapas")
 def get_config_mapas():
@@ -155,6 +159,7 @@ def set_config_ia(cfg: ConfigIA):
     IA_ACTIVA = cfg.activa
     return {"activa": IA_ACTIVA}
 
+
 @app.post("/api/config/cache/clear")
 def clear_cache(admin_key: str = ""):
     if admin_key != ADMIN_KEY:
@@ -162,7 +167,6 @@ def clear_cache(admin_key: str = ""):
     global CACHE_CONSULTAS
     CACHE_CONSULTAS = {}
     return {"ok": True, "mensaje": "Caché limpiada"}
-
 
 
 @app.post("/api/consulta")
@@ -179,7 +183,8 @@ async def consulta(c: Consulta):
     zona_txt = f"({c.lat:.3f}, {c.lng:.3f})"
 
     # Caché en memoria
-    clave_cache = _clave_cache(c.lat, c.lng, c.especie_principal, c.confirmar_temporada)
+    clave_cache = _clave_cache(
+        c.lat, c.lng, c.especie_principal, c.confirmar_temporada)
     cacheado = _leer_cache(clave_cache)
     if cacheado is not None:
         print("[Debug] Devolviendo desde CACHÉ")
@@ -208,7 +213,7 @@ async def consulta(c: Consulta):
     print("[Debug] Pasando a CORINE...")
     poligonos = obtener_poligonos(centro[0], centro[1], RADIO_KM)
     print(f"[Debug] CORINE devolvió {len(poligonos)} polígonos")
-    
+
     if not poligonos:
         return {
             "centro": centro, "especie_principal": c.especie_principal,
@@ -218,7 +223,8 @@ async def consulta(c: Consulta):
 
     # Filtrar por hábitat
     habitats_especie = set(especie["habitats"])
-    poligonos_validos = [p for p in poligonos if p["habitat"] in habitats_especie]
+    poligonos_validos = [
+        p for p in poligonos if p["habitat"] in habitats_especie]
     print(f"[Debug] Polígonos válidos por hábitat: {len(poligonos_validos)}")
 
     if not poligonos_validos:
@@ -260,8 +266,9 @@ async def consulta(c: Consulta):
         altitud = meteo.get("elevation")
         altitud_ok = (altitud is None) or (alt_lo <= altitud <= alt_hi)
 
-        res_principal = puntuar_especie(especie, meteo, True, altitud_ok, mes_actual, None, None)
-        
+        res_principal = puntuar_especie(
+            especie, meteo, True, altitud_ok, mes_actual, None, None)
+
         if res_principal["score"] < UMBRAL_FAVORABLE:
             continue
 
@@ -282,6 +289,7 @@ async def consulta(c: Consulta):
                 "lluvia_60d": meteo["lluvia_60d"],
                 "lluvia_20d": meteo["lluvia_20d"],
                 "dias_lluvia_20d": meteo["dias_lluvia_20d"],
+                "dias_desde_ultima_lluvia": meteo.get("dias_desde_ultima_lluvia"),
                 "t_min_media": meteo["t_min_media"],
                 "heladas_fuertes": meteo["heladas_fuertes"],
                 "geologia": None,
@@ -297,35 +305,43 @@ async def consulta(c: Consulta):
     features = features[:MAX_POLIGONOS]
     print(f"[Debug] Polígonos que pasan el filtro: {len(features)}")
 
-    # Segundo bucle: geología, orientación y top-5 EN PARALELO
-    print("[Debug] Calculando geología y orientación para los polígonos finales...")
-    
+    # Segundo bucle: geología, orientación y top-5
+    # OPTIMIZACIÓN: solo calculamos geología/orientación para los TOP_N_GEOLOGIA
+    # mejores polígonos. El resto usan valores neutros para no disparar peticiones.
+    print(
+        f"[Debug] Calculando geología y orientación para los {min(len(features), TOP_N_GEOLOGIA)} mejores polígonos...")
+
     semaforo_geo = asyncio.Semaphore(10)
     semaforo_orient = asyncio.Semaphore(10)
 
-    async def procesar_feature(f):
+    async def procesar_feature(f, calcular_geo: bool):
         p = f["properties"]
         fid = p["fid"]
         meteo = meteos_guardados.get(fid, METEO_NEUTRO)
         lat = p["lat"]
         lng = p["lng"]
 
-        async with semaforo_geo:
-            try:
-                geologia = await obtener_geologia(lat, lng)
-            except Exception:
-                geologia = "mixto"
-                
-        async with semaforo_orient:
-            try:
-                orientacion = await obtener_orientacion(lat, lng)
-            except Exception:
-                orientacion = "plano"
+        if calcular_geo:
+            async with semaforo_geo:
+                try:
+                    geologia = await obtener_geologia(lat, lng)
+                except Exception:
+                    geologia = "mixto"
+            async with semaforo_orient:
+                try:
+                    orientacion = await obtener_orientacion(lat, lng)
+                except Exception:
+                    orientacion = "plano"
+        else:
+            # Valores neutros para el resto (no penalizan ni favorecen)
+            geologia = "mixto"
+            orientacion = "plano"
 
         p["geologia"] = geologia
         p["orientacion"] = orientacion
 
-        res_final = puntuar_especie(especie, meteo, True, True, mes_actual, geologia, orientacion)
+        res_final = puntuar_especie(
+            especie, meteo, True, True, mes_actual, geologia, orientacion)
         p["prob"] = res_final["score"]
         p["color"] = etiqueta(res_final["score"])
         p["motivo"] = res_final["motivo"]
@@ -337,31 +353,38 @@ async def consulta(c: Consulta):
             meses_e = e.get("meses", [])
             if meses_e and mes_actual not in meses_e:
                 continue
-            
+
             alt_lo_e, alt_hi_e = e["altitud"]
-            alt_ok_e = (p["altitud"] is None) or (alt_lo_e <= p["altitud"] <= alt_hi_e)
-            
-            r = puntuar_especie(e, meteo, True, alt_ok_e, mes_actual, geologia, orientacion)
+            alt_ok_e = (p["altitud"] is None) or (
+                alt_lo_e <= p["altitud"] <= alt_hi_e)
+
+            r = puntuar_especie(e, meteo, True, alt_ok_e,
+                                mes_actual, geologia, orientacion)
             scores_especies.append({
                 "nombre": e["nombre"],
                 "score": r["score"],
                 "color": etiqueta(r["score"]),
             })
-        
+
         scores_especies.sort(key=lambda x: x["score"], reverse=True)
         p["top_especies"] = scores_especies[:5]
-        
+
         del p["fid"]
         del p["lat"]
         del p["lng"]
 
-        # Lanzamos todas las tareas, pero con un límite global de 4 segundos
-    tareas = [procesar_feature(f) for f in features]
+    # Lanzamos las tareas: las primeras TOP_N_GEOLOGIA con APIs externas,
+    # el resto con valores neutros (mucho más rápido).
+    tareas = [
+        procesar_feature(f, calcular_geo=(i < TOP_N_GEOLOGIA))
+        for i, f in enumerate(features)
+    ]
     try:
-        await asyncio.wait_for(asyncio.gather(*tareas), timeout=2.5)
+        await asyncio.wait_for(asyncio.gather(*tareas), timeout=15.0)
     except asyncio.TimeoutError:
-        print("[Main] Timeout global: algunas geologías/orientaciones no han respondido a tiempo")
-    
+        print(
+            "[Main] Timeout global: algunas geologías/orientaciones no han respondido a tiempo")
+
     # Reordenamos
     features.sort(key=lambda f: f["properties"]["prob"], reverse=True)
 
@@ -369,14 +392,16 @@ async def consulta(c: Consulta):
     if features:
         mejor = features[0]["properties"]
         resumen = await generar_resumen_con_llm(
-            especie_nombre=especie["nombre"], zona_txt=zona_txt, num_zonas=len(features),
+            especie_nombre=especie["nombre"], zona_txt=zona_txt, num_zonas=len(
+                features),
             radio_km=RADIO_KM, mejor_habitat=mejor["habitat"], mejor_color=mejor["color"],
             mejor_prob=mejor["prob"], mejor_motivo=mejor["motivo"],
             fuera_de_temporada=not en_temporada, meses_especie=meses_especie, ia_activa=IA_ACTIVA,
         )
         if resumen is None:
             resumen = generar_resumen_plantilla(
-                especie_nombre=especie["nombre"], zona_txt=zona_txt, num_zonas=len(features),
+                especie_nombre=especie["nombre"], zona_txt=zona_txt, num_zonas=len(
+                    features),
                 radio_km=RADIO_KM, mejor_habitat=mejor["habitat"], mejor_color=mejor["color"],
                 mejor_prob=mejor["prob"], mejor_motivo=mejor["motivo"],
                 fuera_de_temporada=not en_temporada, geologia=mejor.get("geologia"),
@@ -399,6 +424,7 @@ async def consulta(c: Consulta):
     print(f"[Timing] Consulta TOTAL tardó: {time.time() - t_inicio:.2f}s")
     print("[Debug] --- FIN CONSULTA ---\n")
     return respuesta
+
 
 @app.get("/api/tiles/tracestrack/{z}/{x}/{y}.png")
 async def proxy_tracestrack(z: int, x: int, y: int):

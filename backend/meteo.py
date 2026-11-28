@@ -7,11 +7,12 @@ import json
 import time
 import asyncio
 from pathlib import Path
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 
 import httpx
 
-API_URL = "https://archive-api.open-meteo.com/v1/archive"
+#API_URL = "https://archive-api.open-meteo.com/v1/archive" #Esta tiene un retraso de 4 o 5 días
+API_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 
 CACHE_DIR = Path(__file__).parent / "cache_meteo"
 CACHE_DIR.mkdir(exist_ok=True)
@@ -147,16 +148,32 @@ async def obtener_meteo_multiple(coordenadas: list[tuple[float, float]]) -> dict
             1 for f, p in zip(fechas, precip)
             if f >= corte_20d and p is not None and p >= 1.0
         )
+        
+        UMBRAL_LLUVIA_EFECTIVA = 2.0
+
+        ultimo_dia_lluvia = None
+        for f, p in zip(fechas, precip):
+            if p is not None and p >= UMBRAL_LLUVIA_EFECTIVA:
+                ultimo_dia_lluvia = f  # Seguir iterando, al final queda la fecha más reciente
+
+        # Calcular días desde la última lluvia
+        if ultimo_dia_lluvia:          
+            dias_desde_lluvia = (hoy - datetime.strptime(ultimo_dia_lluvia, "%Y-%m-%d").date()).days
+        else:
+            dias_desde_lluvia = 999  # Sin lluvia efectiva
+       
 
         resultado = {
             "lluvia_60d": round(lluvia_60d, 1),
             "lluvia_20d": round(lluvia_20d, 1),
             "dias_lluvia_20d": dias_lluvia_20d,
             "t_min_media": round(t_min_media, 1),
+            "dias_desde_ultima_lluvia": dias_desde_lluvia, 
             "t_max_media": round(t_max_media, 1),
             "heladas_fuertes": heladas_fuertes,
             "elevation": bloque.get("elevation"),
         }
+        #print(f"[Meteo] dias_desde_ultima_lluvia = {dias_desde_lluvia}")   # <-- temporal
 
         _escribir_cache(_clave_cache(lat, lng), resultado)
         resultados[(lat, lng)] = resultado
