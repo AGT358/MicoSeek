@@ -11,12 +11,18 @@ from datetime import date, timedelta, datetime
 
 import httpx
 
-#API_URL = "https://archive-api.open-meteo.com/v1/archive" #Esta tiene un retraso de 4 o 5 días
 API_URL = "https://historical-forecast-api.open-meteo.com/v1/forecast"
 
 CACHE_DIR = Path(__file__).parent / "cache_meteo"
 CACHE_DIR.mkdir(exist_ok=True)
 CACHE_TTL_SEGUNDOS = 24 * 3600  # 24 horas
+
+# Umbral de lluvia efectiva (mm) para considerar que un día "cuenta" como húmedo
+UMBRAL_LLUVIA_EFECTIVA = 2.0
+
+# Días secos consecutivos que cierran la ventana húmeda actual (valor genérico;
+# en scoring.py se ajusta por especie usando dias_fructificacion)
+DIAS_VENTANA_GENERICA = 15
 
 
 def _clave_cache(lat: float, lng: float) -> Path:
@@ -46,6 +52,51 @@ def _escribir_cache(path: Path, datos: dict) -> None:
         path.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
     except Exception as e:
         print(f"[Meteo] No se pudo escribir caché: {e}")
+
+
+def _dias_desde_inicio_ventana(
+    fechas: list[str], precip: list, dias_ventana: int = DIAS_VENTANA_GENERICA
+) -> int | None:
+    """
+    Calcula los días desde el inicio de la ventana húmeda actual.
+
+    Una ventana húmeda es una racha de días con lluvia significativa (>= 2mm),
+    permitiendo hasta `dias_ventana` días secos entre medio. Si el período seco
+    supera `dias_ventana`, se considera que la ventana anterior se cerró y
+    empieza una nueva.
+
+    Ejemplo:
+      - Día 0 llueve, días 1-9 secos, día 10 llueve (hoy): inicio = día 0 (10 días).
+      - Día 0 llueve, días 1-20 secos, día 21 llueve (hoy): inicio = día 21 (0 días).
+
+    Devuelve None si no ha llovido nada significativo en toda la serie.
+    """
+    n = len(fechas)
+    if n == 0:
+        return None
+
+    dias_sin_lluvia = 0
+    inicio_idx = None
+
+    # Recorremos de atrás (hoy) hacia adelante (hace 60 días)
+    for i in range(n - 1, -1, -1):
+        p = precip[i] or 0
+        if p >= UMBRAL_LLUVIA_EFECTIVA:
+            dias_sin_lluvia = 0
+            inicio_idx = i
+        else:
+            dias_sin_lluvia += 1
+            if dias_sin_lluvia >= dias_ventana:
+                # Período seco suficientemente largo: la ventana anterior se cerró
+                break
+
+    if inicio_idx is None:
+        return None
+
+    fecha_inicio = datetime.strptime(fechas[inicio_idx], "%Y-%m-%d").date()
+    fecha_hoy = datetime.strptime(fechas[-1], "%Y-%m-%d").date()
+    return (fecha_hoy - fecha_inicio).days
+
 
 async def obtener_meteo_multiple(coordenadas: list[tuple[float, float]]) -> dict:
     """
@@ -114,7 +165,6 @@ async def obtener_meteo_multiple(coordenadas: list[tuple[float, float]]) -> dict
         raise RuntimeError("No se pudo obtener meteo para la petición múltiple")
 
     # Si es una sola ubicación, Open-Meteo devuelve un dict (no una lista)
-    # Normalizar a lista
     if isinstance(data, dict):
         data = [data]
 
@@ -148,32 +198,20 @@ async def obtener_meteo_multiple(coordenadas: list[tuple[float, float]]) -> dict
             1 for f, p in zip(fechas, precip)
             if f >= corte_20d and p is not None and p >= 1.0
         )
-        
-        UMBRAL_LLUVIA_EFECTIVA = 2.0
 
-        ultimo_dia_lluvia = None
-        for f, p in zip(fechas, precip):
-            if p is not None and p >= UMBRAL_LLUVIA_EFECTIVA:
-                ultimo_dia_lluvia = f  # Seguir iterando, al final queda la fecha más reciente
-
-        # Calcular días desde la última lluvia
-        if ultimo_dia_lluvia:          
-            dias_desde_lluvia = (hoy - datetime.strptime(ultimo_dia_lluvia, "%Y-%m-%d").date()).days
-        else:
-            dias_desde_lluvia = 999  # Sin lluvia efectiva
-       
+        # Inicio de la ventana húmeda actual
+        dias_desde_inicio = _dias_desde_inicio_ventana(fechas, precip)
 
         resultado = {
             "lluvia_60d": round(lluvia_60d, 1),
             "lluvia_20d": round(lluvia_20d, 1),
             "dias_lluvia_20d": dias_lluvia_20d,
             "t_min_media": round(t_min_media, 1),
-            "dias_desde_ultima_lluvia": dias_desde_lluvia, 
             "t_max_media": round(t_max_media, 1),
             "heladas_fuertes": heladas_fuertes,
             "elevation": bloque.get("elevation"),
+            "dias_desde_inicio_ventana": dias_desde_inicio,
         }
-        #print(f"[Meteo] dias_desde_ultima_lluvia = {dias_desde_lluvia}")   # <-- temporal
 
         _escribir_cache(_clave_cache(lat, lng), resultado)
         resultados[(lat, lng)] = resultado
@@ -256,6 +294,9 @@ async def obtener_meteo(lat: float, lng: float) -> dict:
         for f, t in zip(fechas, tmin) if f >= corte_20d
     )
 
+    # Inicio de la ventana húmeda actual
+    dias_desde_inicio = _dias_desde_inicio_ventana(fechas, precip)
+
     resultado = {
         "lluvia_60d": round(lluvia_60d, 1),
         "lluvia_20d": round(lluvia_20d, 1),
@@ -264,6 +305,7 @@ async def obtener_meteo(lat: float, lng: float) -> dict:
         "t_max_media": round(t_max_media, 1),
         "heladas_fuertes": heladas_fuertes,
         "elevation": data.get("elevation"),
+        "dias_desde_inicio_ventana": dias_desde_inicio,
     }
 
     _escribir_cache(cache_path, resultado)

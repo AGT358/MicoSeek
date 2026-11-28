@@ -290,6 +290,8 @@ async def consulta(c: Consulta):
                 "lluvia_20d": meteo["lluvia_20d"],
                 "dias_lluvia_20d": meteo["dias_lluvia_20d"],
                 "dias_desde_ultima_lluvia": meteo.get("dias_desde_ultima_lluvia"),
+                "dias_desde_inicio_ventana": meteo.get("dias_desde_inicio_ventana"),
+                "ventana": res_principal.get("desglose", {}).get("ventana"),
                 "t_min_media": meteo["t_min_media"],
                 "heladas_fuertes": meteo["heladas_fuertes"],
                 "geologia": None,
