@@ -60,26 +60,37 @@ def _escribir_cache(path: Path, datos: dict) -> None:
 #     return "mixto"
 
 def _mapear_litologia(descripcion: str) -> str:
+    """
+    Mapea la descripción litológica del IGME (en inglés) a una categoría simple.
+    Los valores del IGME son términos como 'Limestone', 'Sandstone', 'Granite', etc.
+    """
     if not descripcion:
         return "mixto"
     d = descripcion.lower()
+
     # Calizas y rocas carbonatadas
     if any(p in d for p in [
         "limestone", "dolostone", "dolomite", "marl", "carbonate",
-        "caliza", "dolomía", "marga", "calcareous", "chalk", "creta"
+        "caliza", "dolomía", "marga", "calcareous", "chalk", "creta",
     ]):
         return "calizo"
-    # Rocas silíceas
+
+    # Rocas silíceas (ígneas, metamórficas y sedimentarias ricas en sílice)
     if any(p in d for p in [
-        "granite", "slate", "schist", "quartzite", "sandstone", "gneiss",
-        "granito", "pizarra", "esquisto", "cuarcita", "arenisca",
-        "shale", "arcilla", "clay", "lutita", "conglomerate", "conglomerado",
-        "rhyolite", "basalt", "basalto", "andesite", "andesita",
-        "volcanic", "volcánica", "igneous", "ígnea", "metamorphic", "metamórfica"
+        # Ígneas / plutónicas
+        "granite", "granito", "granodiorite", "granodiorita",
+        "rhyolite", "riolita", "basalt", "basalto", "andesite", "andesita",
+        "volcanic", "volcánica", "igneous", "ígnea", "plutonic", "plutónica",
+        # Metamórficas
+        "slate", "pizarra", "schist", "esquisto", "gneiss", "neis",
+        "quartzite", "cuarcita", "metamorphic", "metamórfica",
+        # Sedimentarias silíceas
+        "sandstone", "arenisca", "shale", "lutita", "clay", "arcilla",
+        "conglomerate", "conglomerado", "greywacke", "grauvaca",
     ]):
         return "siliceo"
-    return "mixto"
 
+    return "mixto"
 
 async def obtener_geologia(lat: float, lng: float):
     """
