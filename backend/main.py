@@ -40,7 +40,7 @@ RADIO_KM = 15.0
 CONCURRENCIA_METEO = 1
 TRACESTRACK_KEY = os.getenv("TRACESTRACK_KEY", "")
 # ---------- Parámetro de optimización ----------
-TOP_N_GEOLOGIA = 15  # solo los N mejores polígonos consultan APIs externas
+TOP_N_GEOLOGIA = 30  # solo los N mejores polígonos consultan APIs externas
 
 # Caché en memoria de respuestas de /api/consulta
 # clave: (lat_r, lng_r, especie, confirmar), valor: (timestamp, respuesta)
@@ -328,16 +328,16 @@ async def consulta(c: Consulta):
                 try:
                     geologia = await obtener_geologia(lat, lng)
                 except Exception:
-                    geologia = "mixto"
+                    geologia = "none"
             async with semaforo_orient:
                 try:
                     orientacion = await obtener_orientacion(lat, lng)
                 except Exception:
-                    orientacion = "plano"
+                    orientacion = "none"
         else:
             # Valores neutros para el resto (no penalizan ni favorecen)
-            geologia = "mixto"
-            orientacion = "plano"
+            geologia = "none"
+            orientacion = "none"
 
         p["geologia"] = geologia
         p["orientacion"] = orientacion
