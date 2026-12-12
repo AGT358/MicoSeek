@@ -43,19 +43,40 @@ def _escribir_cache(path: Path, datos: dict) -> None:
         print(f"[Geologia] No se pudo escribir cache: {e}")
 
 
+# def _mapear_litologia(descripcion: str) -> str:
+#     """
+#     Mapea la descripción litológica del IGME (en inglés) a una categoría simple.
+#     Los valores del IGME son términos como 'Limestone', 'Sandstone', 'Granite', etc.
+#     """
+#     if not descripcion:
+#         return "mixto"
+#     d = descripcion.lower()
+#     # Calizas y rocas carbonatadas
+#     if any(p in d for p in ["limestone", "dolostone", "dolomite", "marl", "carbonate", "caliza", "dolomía", "marga"]):
+#         return "calizo"
+#     # Rocas silíceas
+#     if any(p in d for p in ["granite", "slate", "schist", "quartzite", "sandstone", "gneiss", "granito", "pizarra", "esquisto", "cuarcita", "arenisca"]):
+#         return "siliceo"
+#     return "mixto"
+
 def _mapear_litologia(descripcion: str) -> str:
-    """
-    Mapea la descripción litológica del IGME (en inglés) a una categoría simple.
-    Los valores del IGME son términos como 'Limestone', 'Sandstone', 'Granite', etc.
-    """
     if not descripcion:
         return "mixto"
     d = descripcion.lower()
     # Calizas y rocas carbonatadas
-    if any(p in d for p in ["limestone", "dolostone", "dolomite", "marl", "carbonate", "caliza", "dolomía", "marga"]):
+    if any(p in d for p in [
+        "limestone", "dolostone", "dolomite", "marl", "carbonate",
+        "caliza", "dolomía", "marga", "calcareous", "chalk", "creta"
+    ]):
         return "calizo"
     # Rocas silíceas
-    if any(p in d for p in ["granite", "slate", "schist", "quartzite", "sandstone", "gneiss", "granito", "pizarra", "esquisto", "cuarcita", "arenisca"]):
+    if any(p in d for p in [
+        "granite", "slate", "schist", "quartzite", "sandstone", "gneiss",
+        "granito", "pizarra", "esquisto", "cuarcita", "arenisca",
+        "shale", "arcilla", "clay", "lutita", "conglomerate", "conglomerado",
+        "rhyolite", "basalt", "basalto", "andesite", "andesita",
+        "volcanic", "volcánica", "igneous", "ígnea", "metamorphic", "metamórfica"
+    ]):
         return "siliceo"
     return "mixto"
 

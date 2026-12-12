@@ -96,8 +96,8 @@ function mostrarResultados(datos, punto) {
           'Ventana fructificación: ' + (p.ventana != null ? p.ventana : "-") + '<br>' +
           'Tmin 20 días: ' + (p.t_min_media != null ? p.t_min_media : "-") + ' °C<br>' +
           'Heladas: ' + (p.heladas_fuertes ? "Sí" : "No") + '<br>' +
-          'Geología: ' + (p.geologia || "-") + '<br>' +
-          'Orientación: ' + (p.orientacion || "-") + '<br>' +
+          'Geología: ' + (p.geologia ?? "no consultado") + '<br>' +
+          'Orientación: ' + (p.orientacion ?? "no consultado") + '<br>' +
           (p.altitud ? 'Altitud: ' + Math.round(p.altitud) + ' m<br>' : '') +
           '<em style="color:#666;display:block;margin-top:6px;">' + (p.motivo || '') + '</em>' +
           '</div>' +
